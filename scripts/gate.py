@@ -300,6 +300,202 @@ def gate_1() -> bool:
     return all_ok
 
 
+def gate_2() -> bool:
+    import time as _time
+    import uuid as _uuid
+
+    import boto3
+    import requests
+
+    results: list[bool] = []
+    backend_dir = REPO_ROOT / "backend"
+    region = "ap-south-1"
+
+    # Fetch live stack outputs directly from CloudFormation in ap-south-1.
+    try:
+        cfn = boto3.client("cloudformation", region_name=region)
+        resp = cfn.describe_stacks(StackName="aadesh")
+        outs = {o["OutputKey"]: o["OutputValue"] for o in resp["Stacks"][0].get("Outputs", [])}
+        api_url = outs.get("ApiUrl", "").rstrip("/")
+        table_name = outs.get("TableName", "")
+        stream_fn = outs.get("StreamFlipFunctionName", "")
+        if not (api_url and table_name and stream_fn):
+            results.append(_report("stack_outputs", False, f"incomplete outputs: {outs}"))
+            print(f"\nGATE 2: FAIL (0/5)")
+            return False
+    except Exception as exc:
+        results.append(_report("stack_outputs", False, str(exc)))
+        print(f"\nGATE 2: FAIL (0/5)")
+        return False
+
+    # 1. GET /health returns {"ok": true}
+    try:
+        scripts_dir = str(REPO_ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from race_replay import pin_reachable_ip  # type: ignore
+
+        pin_reachable_ip(api_url)
+        r = None
+        for attempt in range(4):
+            try:
+                r = requests.get(f"{api_url}/health", timeout=(10, 20))
+                break
+            except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout):
+                if attempt == 3:
+                    raise
+                pin_reachable_ip(api_url, force_reprobe=True)
+                _time.sleep(0.5)
+        assert r is not None
+        ok = r.status_code == 200 and r.json() == {"ok": True}
+        results.append(_report("live_health", ok, f"{r.status_code} {r.text[:120]}"))
+    except Exception as exc:
+        results.append(_report("live_health", False, str(exc)))
+
+    # 2. Offline pytest regression check
+    try:
+        proc = _run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "not aws"],
+            timeout=180,
+            cwd=backend_dir,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("pytest_offline", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("pytest_offline", False, str(exc)))
+
+    # 3. Live DynamoDB AWS tests (-m aws)
+    try:
+        import os as _os
+
+        env = _os.environ.copy()
+        env["TABLE_NAME"] = table_name
+        env["AWS_REGION"] = region
+        env["AWS_DEFAULT_REGION"] = region
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "aws", "tests/test_ledger_aws.py"],
+            cwd=str(backend_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("pytest_aws_ledger", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("pytest_aws_ledger", False, str(exc)))
+
+    # 4. 20-concurrent race & replay harness
+    try:
+        proc = _run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "race_replay.py"), "--api", api_url, "--n", "20", "--seed", "7"],
+            timeout=180,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        ok = (
+            proc.returncode == 0
+            and "accepted 7" in out
+            and "replays rejected 13" in out
+            and "IDENTICAL" in out
+        )
+        summary = " | ".join(ln.strip() for ln in out.splitlines() if ln.strip() and not ln.startswith("[NET]"))
+        results.append(_report("race_replay_20", ok, summary))
+        if not ok:
+            print(out)
+    except Exception as exc:
+        results.append(_report("race_replay_20", False, str(exc)))
+
+    # 5. Live flip test via DynamoDB Streams -> CloudWatch Logs
+    try:
+        if str(backend_dir) not in sys.path:
+            sys.path.insert(0, str(backend_dir))
+        tests_dir = backend_dir / "tests"
+        if str(tests_dir) not in sys.path:
+            sys.path.insert(0, str(tests_dir))
+        from helpers import load_expected  # type: ignore
+
+        hh = f"gate2-flip-{_uuid.uuid4().hex[:8]}"
+        start_ms = int(_time.time() * 1000) - 5000
+        f1 = load_expected("f1_dm_circular").model_dump(mode="json")
+        f6 = load_expected("f6_dm_extension").model_dump(mode="json")
+
+        def _post_with_tls_retry(url: str, payload: dict):
+            last_exc: Exception | None = None
+            for attempt in range(4):
+                try:
+                    return requests.post(url, json=payload, timeout=(10, 30))
+                except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout) as exc:
+                    last_exc = exc
+                    _time.sleep(1.0)
+            assert last_exc is not None
+            raise last_exc
+
+        r1 = _post_with_tls_retry(f"{api_url}/households/{hh}/claims?suppress_alerts=false", f1)
+        if r1.status_code != 201:
+            results.append(_report("live_flip_stream", False, f"f1 POST returned {r1.status_code}: {r1.text[:200]}"))
+        else:
+            # Wait briefly so StreamFlipFunction sees f1 INSERT separately from f6 MODIFY.
+            _time.sleep(5)
+            r2 = _post_with_tls_retry(f"{api_url}/households/{hh}/claims?suppress_alerts=false", f6)
+            if r2.status_code != 201:
+                results.append(_report("live_flip_stream", False, f"f6 POST returned {r2.status_code}: {r2.text[:200]}"))
+            else:
+                logs = boto3.client("logs", region_name=region)
+                log_group = f"/aws/lambda/{stream_fn}"
+                diya_alert = False
+                aarav_no_flip = False
+                seen_events: list[str] = []
+                deadline = _time.time() + 60
+                while _time.time() < deadline and not (diya_alert and aarav_no_flip):
+                    try:
+                        resp = logs.filter_log_events(
+                            logGroupName=log_group,
+                            startTime=start_ms,
+                            filterPattern=f'"{hh}"',
+                        )
+                        seen_events = []
+                        for ev in resp.get("events", []):
+                            msg = ev.get("message", "").strip()
+                            for line in msg.splitlines():
+                                line = line.strip()
+                                if line.startswith("{") and line.endswith("}"):
+                                    try:
+                                        obj = json.loads(line)
+                                    except Exception:
+                                        continue
+                                    if obj.get("household_id") != hh:
+                                        continue
+                                    ev_type = obj.get("event")
+                                    mid = obj.get("member_id")
+                                    seen_events.append(f"{mid}:{ev_type}")
+                                    if mid == "diya" and ev_type == "ALERT_SENT":
+                                        diya_alert = True
+                                    if mid == "aarav" and ev_type == "NO_FLIP_ALERT_SUPPRESSED":
+                                        aarav_no_flip = True
+                    except logs.exceptions.ResourceNotFoundException:
+                        pass
+                    if not (diya_alert and aarav_no_flip):
+                        _time.sleep(3)
+
+                ok = diya_alert and aarav_no_flip
+                detail = f"hh={hh} events={seen_events}"
+                results.append(_report("live_flip_stream", ok, detail))
+    except Exception as exc:
+        results.append(_report("live_flip_stream", False, str(exc)))
+
+    all_ok = all(results)
+    print(f"\nGATE 2: {'ALL PASS' if all_ok else 'FAIL'} ({sum(results)}/{len(results)})")
+    return all_ok
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print("Usage: python scripts/gate.py <phase> [--offline]")
@@ -310,6 +506,8 @@ def main() -> int:
         return 0 if gate_0(offline="--offline" in flags) else 1
     if phase == "1":
         return 0 if gate_1() else 1
+    if phase == "2":
+        return 0 if gate_2() else 1
     print(f"Gate {phase} is not implemented yet.")
     return 2
 

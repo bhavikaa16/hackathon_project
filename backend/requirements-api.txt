@@ -1,0 +1,6 @@
+fastapi>=0.115,<1.0
+mangum>=0.19,<0.21
+pydantic>=2.9,<3
+boto3>=1.40,<2
+python-dateutil>=2.9
+cedarpy==4.12.2

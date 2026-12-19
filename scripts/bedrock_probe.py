@@ -14,23 +14,28 @@ from botocore.exceptions import ClientError
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PREFLIGHT_PATH = REPO_ROOT / ".preflight.json"
 
+DEFAULT_REGION = "ap-south-1"
+
 PRIMARY_CANDIDATES = [
-    "us.amazon.nova-pro-v1:0",
-    "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "apac.amazon.nova-pro-v1:0",
+    "apac.amazon.nova-lite-v1:0",
+    "global.amazon.nova-2-lite-v1:0",
+    "apac.anthropic.claude-sonnet-4-5-20250929-v1:0",
 ]
 
 BACKUP_CANDIDATES = [
-    "us.amazon.nova-lite-v1:0",
-    "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    "us.anthropic.claude-sonnet-4-20250514-v1:0",
-    "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
-    "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "global.anthropic.claude-sonnet-4-6",
+    "apac.anthropic.claude-sonnet-4-20250514-v1:0",
+    "apac.anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "apac.amazon.nova-micro-v1:0",
     "amazon.nova-pro-v1:0",
     "amazon.nova-lite-v1:0",
 ]
 
 PROBE_TEXT = (
-    "Reply with JSON only: {\"ok\": true, \"class\": 4, \"effect\": \"CLOSED\"}. "
+    'Reply with JSON only: {"ok": true, "class": 4, "effect": "CLOSED"}. '
     "Input: आदेश संख्या SYNTH-1: कक्षा 4 बंद रहेगी (Class 4 shall remain closed)."
 )
 
@@ -93,16 +98,19 @@ def discover_extra_candidates(region: str, seen: set[str]) -> list[str]:
         for prof in resp.get("inferenceProfileSummaries", []):
             pid = prof.get("inferenceProfileId", "")
             status = prof.get("status", "")
-            if status == "ACTIVE" and pid.startswith("us.") and pid not in seen:
-                if any(k in pid for k in ("nova-pro", "nova-lite", "claude-sonnet", "claude-haiku", "claude-3-5-sonnet", "llama3-2-11b")):
-                    extras.append(pid)
-    except Exception:
-        pass
+            if status != "ACTIVE" or pid in seen:
+                continue
+            if not pid.startswith(("apac.", "global.")):
+                continue
+            if any(k in pid for k in ("nova", "claude-sonnet", "claude-haiku")):
+                extras.append(pid)
+    except Exception as exc:
+        print(f"  [WARN] list_inference_profiles failed: {type(exc).__name__}: {exc}")
     return extras
 
 
 def main() -> int:
-    region = os.environ.get("BEDROCK_REGION") or os.environ.get("AWS_REGION") or "us-east-1"
+    region = os.environ.get("BEDROCK_REGION") or os.environ.get("AWS_REGION") or DEFAULT_REGION
     print(f"Probing Bedrock Converse API in region: {region}")
 
     client = boto3.client(
@@ -120,8 +128,10 @@ def main() -> int:
         res = probe_model(client, model_id)
         results.append(res)
         status = "OK" if res["ok"] else "FAIL"
-        print(f"  [{status}] {model_id} ({res['latency_ms']} ms) "
-              f"{res.get('sample') if res['ok'] else res['error']}")
+        print(
+            f"  [{status}] {model_id} ({res['latency_ms']} ms) "
+            f"{res.get('sample') if res['ok'] else res['error']}"
+        )
         if res["ok"]:
             working.append(model_id)
 
@@ -135,8 +145,10 @@ def main() -> int:
             res = probe_model(client, model_id)
             results.append(res)
             status = "OK" if res["ok"] else "FAIL"
-            print(f"  [{status}] {model_id} ({res['latency_ms']} ms) "
-                  f"{res.get('sample') if res['ok'] else res['error']}")
+            print(
+                f"  [{status}] {model_id} ({res['latency_ms']} ms) "
+                f"{res.get('sample') if res['ok'] else res['error']}"
+            )
             if res["ok"]:
                 working.append(model_id)
 
@@ -148,8 +160,10 @@ def main() -> int:
             res = probe_model(client, model_id)
             results.append(res)
             status = "OK" if res["ok"] else "FAIL"
-            print(f"  [{status}] {model_id} ({res['latency_ms']} ms) "
-                  f"{res.get('sample') if res['ok'] else res['error']}")
+            print(
+                f"  [{status}] {model_id} ({res['latency_ms']} ms) "
+                f"{res.get('sample') if res['ok'] else res['error']}"
+            )
             if res["ok"]:
                 working.append(model_id)
 
