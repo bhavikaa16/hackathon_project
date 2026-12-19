@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>SYNTHETIC F5 — Smudged School Notice</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 900px; height: 1200px;
+    background: #fff;
+    color: #111;
+    font-family: "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif;
+  }
+  .page {
+    position: relative;
+    width: 840px; height: 1140px;
+    margin: 30px auto;
+    padding: 48px 50px 36px;
+    border: 2px solid #222;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .watermark {
+    position: absolute;
+    top: 46%;
+    left: -10%;
+    width: 120%;
+    text-align: center;
+    transform: rotate(-28deg);
+    opacity: 0.14;
+    color: #c00;
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .banner {
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #b00;
+    border: 1px dashed #b00;
+    padding: 6px 10px;
+    margin-bottom: 24px;
+    letter-spacing: 1px;
+  }
+  .letterhead {
+    text-align: center;
+    border-bottom: 3px double #222;
+    padding-bottom: 16px;
+    margin-bottom: 22px;
+  }
+  .letterhead h1 {
+    margin: 0 0 6px;
+    font-size: 28px;
+    font-weight: 700;
+  }
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 40px;
+  }
+  .body p {
+    font-size: 24px;
+    line-height: 1.9;
+    margin: 0 0 24px;
+  }
+  .blot-wrap {
+    position: relative;
+    display: inline-block;
+    padding: 0 6px;
+  }
+  .blot-target {
+    color: #111;
+    font-weight: 700;
+  }
+  .ink-blot {
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    right: -6px;
+    bottom: -6px;
+    background: #111;
+    border-radius: 52% 48% 45% 55% / 58% 42% 56% 44%;
+    transform: rotate(-6deg);
+  }
+  .sig {
+    text-align: right;
+    margin-top: 64px;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .footer {
+    border-top: 1px solid #bbb;
+    padding-top: 10px;
+    font-size: 13px;
+    color: #555;
+    text-align: center;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="watermark">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+    <div>
+      <div class="banner">SYNTHETIC DEMO DOCUMENT — NOT A REAL NOTICE</div>
+      <div class="letterhead">
+        <h1>डेमो पब्लिक स्कूल / Demo Public School</h1>
+      </div>
+      <div class="meta-row">
+        <span>सूचना / Notice</span>
+        <span>दिनांक: 20 दिसम्बर 2026, रात्रि 9:20 बजे (21:20)</span>
+      </div>
+      <div class="body">
+        <p>
+          शीतलहर के कारण कक्षा 9 से 12 तक का विद्यालय दिनांक
+          <span class="blot-wrap"><span class="blot-target">22</span><span class="ink-blot"></span></span>
+          दिसम्बर 2026 से अगले आदेश तक बंद रहेगा।
+        </p>
+        <p>प्री-बोर्ड परीक्षाएँ स्थगित रहेंगी।</p>
+        <div class="sig">— प्रधानाचार्य</div>
+      </div>
+    </div>
+    <div class="footer">Synthetic fixture for the Aadesh hackathon demo. Not issued by any authority.</div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+{"issuer_raw": "जिला प्रशासन", "issuer_id": null, "issuer_kind": "UNKNOWN",
+ "issued_at": null, "effective_from": null, "effective_to": null,
+ "until_further_orders": false, "needs_confirmation": ["issued_at"], "language": "hi",
+ "directives": [{"scope": {"districts": null, "classes": [0,1,2,3,4,5,6,7,8,9,10,11,12], "boards": null, "school_id": null}, "effect": "CLOSED", "start_time": null}]}

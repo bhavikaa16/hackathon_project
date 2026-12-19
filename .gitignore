@@ -1,0 +1,13 @@
+.venv/
+.aws-sam/
+.build/
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.preflight.json
+*.env
+.env*
+out.json

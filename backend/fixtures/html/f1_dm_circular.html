@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>SYNTHETIC F1 — DM Circular</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 900px; height: 1200px;
+    background: #fff;
+    color: #111;
+    font-family: "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif;
+  }
+  .page {
+    position: relative;
+    width: 840px; height: 1140px;
+    margin: 30px auto;
+    padding: 44px 48px 36px;
+    border: 2px solid #222;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .watermark {
+    position: absolute;
+    top: 46%;
+    left: -10%;
+    width: 120%;
+    text-align: center;
+    transform: rotate(-28deg);
+    opacity: 0.14;
+    color: #c00;
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .banner {
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #b00;
+    border: 1px dashed #b00;
+    padding: 6px 10px;
+    margin-bottom: 18px;
+    letter-spacing: 1px;
+  }
+  .letterhead {
+    text-align: center;
+    border-bottom: 3px double #222;
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+  }
+  .letterhead h1 {
+    margin: 0 0 6px;
+    font-size: 26px;
+    font-weight: 700;
+  }
+  .letterhead h2 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 600;
+    color: #333;
+  }
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 20px;
+  }
+  .subject {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 22px;
+    padding: 10px 14px;
+    background: #f5f5f5;
+    border-left: 4px solid #222;
+  }
+  .body p {
+    font-size: 18px;
+    line-height: 1.7;
+    margin: 0 0 14px;
+  }
+  .body ol {
+    font-size: 18px;
+    line-height: 1.75;
+    margin: 0 0 22px;
+    padding-left: 28px;
+  }
+  .divider {
+    border: none;
+    border-top: 1px solid #999;
+    margin: 22px 0;
+  }
+  .english {
+    font-size: 17px;
+    line-height: 1.65;
+  }
+  .sig {
+    text-align: right;
+    margin-top: 36px;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  .footer {
+    border-top: 1px solid #bbb;
+    padding-top: 10px;
+    font-size: 13px;
+    color: #555;
+    text-align: center;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="watermark">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+    <div>
+      <div class="banner">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+      <div class="letterhead">
+        <h1>कार्यालय जिलाधिकारी, गौतम बुद्ध नगर</h1>
+        <h2>Office of the District Magistrate, Gautam Buddh Nagar</h2>
+      </div>
+      <div class="meta-row">
+        <span>आदेश संख्या / Order No.: SYNTH-DM/2026/118</span>
+        <span>दिनांक / Date: 20 दिसम्बर 2026, सायं 6:10 बजे (18:10)</span>
+      </div>
+      <div class="subject">
+        विषय / Subject: शीतलहर के दृष्टिगत विद्यालयों के संचालन के संबंध में
+      </div>
+      <div class="body">
+        <p>शीतलहर एवं घने कोहरे को देखते हुए जनपद के समस्त बोर्डों के विद्यालयों के लिए निम्नलिखित आदेश दिए जाते हैं:</p>
+        <ol>
+          <li>नर्सरी से कक्षा 8 तक के सभी विद्यालय दिनांक 21 दिसम्बर 2026 को बंद रहेंगे।</li>
+          <li>कक्षा 9 से 12 तक के विद्यालय दिनांक 21 दिसम्बर 2026 को प्रातः 10:00 बजे से खुलेंगे।</li>
+        </ol>
+        <hr class="divider">
+        <div class="english">
+          <p><strong>English:</strong> In view of the cold wave and dense fog, for schools of all boards in the district:</p>
+          <p>(1) Nursery to Class 8 shall remain closed on 21 December 2026.</p>
+          <p>(2) Classes 9 to 12 shall open at 10:00 AM on 21 December 2026.</p>
+        </div>
+        <div class="sig">
+          जिलाधिकारी (Synthetic)<br>
+          गौतम बुद्ध नगर
+        </div>
+      </div>
+    </div>
+    <div class="footer">Synthetic fixture for the Aadesh hackathon demo. Not issued by any authority.</div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>SYNTHETIC F4 — Stale Forward</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 900px; height: 1200px;
+    background: #eae6df;
+    color: #111;
+    font-family: "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif;
+  }
+  .page {
+    position: relative;
+    width: 840px; height: 1140px;
+    margin: 30px auto;
+    padding: 40px;
+    background: #e5ddd5;
+    border: 2px solid #444;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .watermark {
+    position: absolute;
+    top: 46%;
+    left: -10%;
+    width: 120%;
+    text-align: center;
+    transform: rotate(-28deg);
+    opacity: 0.14;
+    color: #c00;
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .banner {
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #b00;
+    background: #fff;
+    border: 1px dashed #b00;
+    padding: 6px 10px;
+    margin-bottom: 30px;
+    letter-spacing: 1px;
+  }
+  .chat-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  .bubble {
+    width: 680px;
+    background: #dcf8c6;
+    border: 1px solid #b4d89a;
+    border-radius: 18px 18px 18px 4px;
+    padding: 36px 40px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+  }
+  .forwarded {
+    font-size: 16px;
+    color: #556b4d;
+    font-style: italic;
+    margin-bottom: 18px;
+  }
+  .msg {
+    font-size: 29px;
+    line-height: 1.65;
+    font-weight: 600;
+    color: #111b21;
+    margin: 0 0 24px;
+  }
+  .sender {
+    font-size: 24px;
+    font-weight: 700;
+    color: #1f3320;
+    text-align: right;
+  }
+  .footer {
+    border-top: 1px solid #999;
+    padding-top: 10px;
+    font-size: 13px;
+    color: #444;
+    text-align: center;
+    font-style: italic;
+    background: rgba(255,255,255,0.6);
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="watermark">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+    <div class="banner">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+    <div class="chat-wrap">
+      <div class="bubble">
+        <div class="forwarded">Forwarded many times</div>
+        <p class="msg">*URGENT* सभी विद्यालय 5 जनवरी तक बंद रहेंगे। भीषण ठंड का प्रकोप। सभी को आगे भेजें</p>
+        <div class="sender">— जिला प्रशासन</div>
+      </div>
+    </div>
+    <div class="footer">Synthetic fixture for the Aadesh hackathon demo. Not issued by any authority.</div>
+  </div>
+</body>
+</html>

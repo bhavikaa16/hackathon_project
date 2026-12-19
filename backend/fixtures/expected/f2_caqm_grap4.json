@@ -1,0 +1,6 @@
+{"issuer_raw": "Commission for Air Quality Management in NCR and Adjoining Areas", "issuer_id": "caqm", "issuer_kind": "CAQM",
+ "issued_at": "2026-12-20T17:30:00+05:30", "effective_from": "2026-12-20", "effective_to": null,
+ "until_further_orders": true, "needs_confirmation": [], "language": "en",
+ "directives": [
+  {"scope": {"districts": ["Delhi","Gurugram","Faridabad","Ghaziabad","Gautam Buddh Nagar"], "classes": [0,1,2,3,4,5], "boards": null, "school_id": null}, "effect": "HYBRID", "start_time": null},
+  {"scope": {"districts": ["Delhi","Gurugram","Faridabad","Ghaziabad","Gautam Buddh Nagar"], "classes": [6,7,8,9,11], "boards": null, "school_id": null}, "effect": "HYBRID", "start_time": null}]}

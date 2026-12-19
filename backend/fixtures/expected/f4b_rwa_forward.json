@@ -1,0 +1,4 @@
+{"issuer_raw": "RWA Admin", "issuer_id": null, "issuer_kind": "UNKNOWN",
+ "issued_at": "2026-12-20T20:55:00+05:30", "effective_from": "2026-12-21", "effective_to": "2026-12-21",
+ "until_further_orders": false, "needs_confirmation": [], "language": "en",
+ "directives": [{"scope": {"districts": null, "classes": [0,1,2,3,4,5,6,7,8,9,10,11,12], "boards": null, "school_id": null}, "effect": "CLOSED", "start_time": null}]}

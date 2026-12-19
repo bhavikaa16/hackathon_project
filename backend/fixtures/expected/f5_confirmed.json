@@ -1,0 +1,4 @@
+{"issuer_raw": "प्रधानाचार्य, डेमो पब्लिक स्कूल", "issuer_id": "school-dps-demo", "issuer_kind": "SCHOOL",
+ "issued_at": "2026-12-20T21:20:00+05:30", "effective_from": "2026-12-22", "effective_to": null,
+ "until_further_orders": true, "needs_confirmation": [], "confirmed_by_user": true, "language": "mixed",
+ "directives": [{"scope": {"districts": null, "classes": [9,10,11,12], "boards": null, "school_id": null}, "effect": "CLOSED", "start_time": null}]}

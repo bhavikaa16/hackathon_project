@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>SYNTHETIC F6 — Late DM Extension</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 900px; height: 1200px;
+    background: #fff;
+    color: #111;
+    font-family: "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif;
+  }
+  .page {
+    position: relative;
+    width: 840px; height: 1140px;
+    margin: 30px auto;
+    padding: 46px 50px 36px;
+    border: 2px solid #222;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .watermark {
+    position: absolute;
+    top: 46%;
+    left: -10%;
+    width: 120%;
+    text-align: center;
+    transform: rotate(-28deg);
+    opacity: 0.14;
+    color: #c00;
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .banner {
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #b00;
+    border: 1px dashed #b00;
+    padding: 6px 10px;
+    margin-bottom: 22px;
+    letter-spacing: 1px;
+  }
+  .letterhead {
+    text-align: center;
+    border-bottom: 3px double #222;
+    padding-bottom: 14px;
+    margin-bottom: 20px;
+  }
+  .letterhead h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+  }
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 24px;
+  }
+  .subject {
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 28px;
+    padding: 12px 16px;
+    background: #f5f5f5;
+    border-left: 4px solid #222;
+  }
+  .body p {
+    font-size: 22px;
+    line-height: 1.85;
+    margin: 0 0 22px;
+  }
+  .sig {
+    text-align: right;
+    margin-top: 64px;
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  .footer {
+    border-top: 1px solid #bbb;
+    padding-top: 10px;
+    font-size: 13px;
+    color: #555;
+    text-align: center;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="watermark">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+    <div>
+      <div class="banner">SYNTHETIC DEMO — NOT A REAL ORDER</div>
+      <div class="letterhead">
+        <h1>कार्यालय जिलाधिकारी, गौतम बुद्ध नगर</h1>
+      </div>
+      <div class="meta-row">
+        <span>आदेश संख्या: SYNTH-DM/2026/121</span>
+        <span>दिनांक: 20 दिसम्बर 2026, रात्रि 9:45 बजे (21:45)</span>
+      </div>
+      <div class="subject">
+        विषय: आदेश संख्या SYNTH-DM/2026/118 का संशोधन
+      </div>
+      <div class="body">
+        <p>शीतलहर की तीव्रता बढ़ने के कारण नर्सरी से कक्षा 12 तक के सभी विद्यालय दिनांक 21 दिसम्बर 2026 को बंद रहेंगे।</p>
+        <p>कक्षा 10 व 12 की प्री-बोर्ड परीक्षाएँ स्थगित की जाती हैं।</p>
+        <p>पूर्व आदेश के विपरीत अंश निरस्त माने जाएँगे।</p>
+        <div class="sig">
+          जिलाधिकारी (Synthetic)<br>
+          गौतम बुद्ध नगर
+        </div>
+      </div>
+    </div>
+    <div class="footer">Synthetic fixture for the Aadesh hackathon demo. Not issued by any authority.</div>
+  </div>
+</body>
+</html>

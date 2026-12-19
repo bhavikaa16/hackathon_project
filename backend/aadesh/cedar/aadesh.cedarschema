@@ -1,0 +1,24 @@
+entity Issuer = {
+  kind: String,
+  tier: Long,
+  district: String,
+  school_id: String,
+};
+
+entity Cohort = {
+  district: String,
+  board: String,
+  grade: Long,
+  school_id: String,
+  ncr: Bool,
+};
+
+type OrderContext = {
+  binding_tier: Long,
+};
+
+action Close, Hybridize, Delay, Relax appliesTo {
+  principal: [Issuer],
+  resource: [Cohort],
+  context: OrderContext,
+};

@@ -1,0 +1,6 @@
+{"issuer_raw": "Principal, Demo Public School", "issuer_id": "school-dps-demo", "issuer_kind": "SCHOOL",
+ "issued_at": "2026-12-20T20:40:00+05:30", "effective_from": "2026-12-21", "effective_to": "2026-12-21",
+ "until_further_orders": false, "needs_confirmation": [], "language": "en",
+ "directives": [
+  {"scope": {"districts": null, "classes": [9,10,11,12], "boards": null, "school_id": null}, "effect": "OPEN_LATE", "start_time": "10:00:00"},
+  {"scope": {"districts": null, "classes": [4], "boards": null, "school_id": null}, "effect": "OPEN", "start_time": null}]}
