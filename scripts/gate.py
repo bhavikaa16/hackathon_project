@@ -993,6 +993,116 @@ def gate_5() -> bool:
     return all_ok
 
 
+def gate_6() -> bool:
+    import os as _os
+
+    results: list[bool] = []
+    backend_dir = REPO_ROOT / "backend"
+    frontend_dir = REPO_ROOT / "frontend"
+    region = "ap-south-1"
+
+    # 1. Offline pytest suite
+    try:
+        proc = _run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "not aws"],
+            timeout=180,
+            cwd=backend_dir,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("pytest_offline", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("pytest_offline", False, str(exc)))
+
+    # 2. Live DynamoDB AWS tests (-m aws)
+    try:
+        env = _os.environ.copy()
+        env["TABLE_NAME"] = env.get("TABLE_NAME") or "AadeshTable"
+        env["AWS_REGION"] = region
+        env["AWS_DEFAULT_REGION"] = region
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "aws", "tests/test_ledger_aws.py"],
+            cwd=str(backend_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("pytest_aws_ledger", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("pytest_aws_ledger", False, str(exc)))
+
+    # 3. Frontend production build
+    try:
+        npm_bin = shutil.which("npm")
+        if not npm_bin:
+            results.append(_report("frontend_build", False, "npm not found on PATH"))
+        else:
+            proc = _run([npm_bin, "run", "build"], timeout=120, cwd=frontend_dir)
+            out = (proc.stdout + proc.stderr).strip()
+            last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+            results.append(_report("frontend_build", proc.returncode == 0, last_line))
+            if proc.returncode != 0:
+                print(out)
+    except Exception as exc:
+        results.append(_report("frontend_build", False, str(exc)))
+
+    # 4. Demo reset script (--seed-cache --exclude-cache f1_dm_circular)
+    try:
+        proc = _run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "reset_demo.py"),
+                "--seed-cache",
+                "--exclude-cache",
+                "f1_dm_circular",
+            ],
+            timeout=120,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("reset_demo", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("reset_demo", False, str(exc)))
+
+    # 5. README disclosures + architecture docs + no untracked secrets + preflight.py removed
+    try:
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        arch_exists = (REPO_ROOT / "docs" / "architecture.md").is_file()
+        preflight_gone = not (REPO_ROOT / "backend" / "aadesh" / "preflight.py").exists()
+        has_disclosure = all(k in readme for k in ("Claude", "Antigravity", "Gemini", "AI Coding Tools Disclosure"))
+        has_synthetic = "SYNTHETIC" in readme
+
+        git_proc = _run(["git", "status", "--porcelain"], timeout=30)
+        status_lines = git_proc.stdout.splitlines()
+        leaked_secrets = [
+            ln for ln in status_lines
+            if any(bad in ln for bad in (".preflight.json", ".env.local", "credentials"))
+        ]
+        ok = arch_exists and preflight_gone and has_disclosure and has_synthetic and not leaked_secrets
+        detail = (
+            f"arch={arch_exists} preflight_deleted={preflight_gone} "
+            f"disclosure={has_disclosure} synthetic={has_synthetic} leaked={leaked_secrets}"
+        )
+        results.append(_report("docs_and_hygiene", ok, detail))
+    except Exception as exc:
+        results.append(_report("docs_and_hygiene", False, str(exc)))
+
+    all_ok = all(results)
+    print(f"\nGATE 6: {'ALL PASS' if all_ok else 'FAIL'} ({sum(results)}/{len(results)})")
+    return all_ok
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print("Usage: python scripts/gate.py <phase> [--offline]")
@@ -1011,6 +1121,8 @@ def main() -> int:
         return 0 if gate_4() else 1
     if phase == "5":
         return 0 if gate_5() else 1
+    if phase == "6":
+        return 0 if gate_6() else 1
     print(f"Gate {phase} is not implemented yet.")
     return 2
 
