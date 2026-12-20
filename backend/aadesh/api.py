@@ -21,7 +21,6 @@ from aadesh.config import (
     get_orders_bucket,
     get_scheduler_role_arn,
     get_target_date,
-    is_local_dev,
 )
 from aadesh.households import (
     HOUSEHOLD_ID,
@@ -65,14 +64,14 @@ _FIXTURE_MAP: dict[str, tuple[str, Literal["image", "text"], str]] = {
 
 app = FastAPI(title="Aadesh API", version="0.1.0")
 
-if is_local_dev():
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+# Single source of truth for CORS headers and OPTIONS preflights.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class ConfirmRequest(BaseModel):

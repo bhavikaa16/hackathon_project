@@ -11,19 +11,57 @@ export const API_BASE = (
   import.meta.env.VITE_API_URL || "https://vqywxxtdwg.execute-api.ap-south-1.amazonaws.com"
 ).replace(/\/+$/, "");
 
+const RETRY_DELAYS_MS = [300, 800];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`HTTP ${res.status}: ${text || res.statusText}`);
+  const headers: Record<string, string> = {};
+  if (init?.headers) {
+    if (init.headers instanceof Headers) {
+      init.headers.forEach((v, k) => {
+        headers[k] = v;
+      });
+    } else if (Array.isArray(init.headers)) {
+      for (const [k, v] of init.headers) headers[k] = v;
+    } else {
+      Object.assign(headers, init.headers);
+    }
   }
-  return (await res.json()) as T;
+  // Only send Content-Type when a JSON body is actually attached (avoids unnecessary GET preflights).
+  if (init?.body !== undefined && init?.body !== null && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers,
+      });
+      if (res.status === 503 && attempt < RETRY_DELAYS_MS.length) {
+        await sleep(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status}: ${text || res.statusText}`);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastError = err;
+      const isNetworkGlitch = err instanceof TypeError;
+      if (isNetworkGlitch && attempt < RETRY_DELAYS_MS.length) {
+        await sleep(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 export function fetchHealth(): Promise<{ ok: boolean }> {
