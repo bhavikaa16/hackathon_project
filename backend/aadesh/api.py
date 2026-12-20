@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,8 +16,10 @@ from pydantic import BaseModel
 
 from aadesh.config import (
     get_aws_region,
+    get_digest_function_arn,
     get_extract_function_name,
     get_orders_bucket,
+    get_scheduler_role_arn,
     get_target_date,
     is_local_dev,
 )
@@ -421,9 +423,45 @@ def get_job(hh: str, job_id: str):
     }
 
 
+class SimulateDigestRequest(BaseModel):
+    household_id: str = HOUSEHOLD_ID
+
+
 @app.post("/demo/simulate-digest")
-def simulate_digest_stub():
-    raise HTTPException(status_code=501, detail="Digest scheduler is implemented in Phase 4")
+def simulate_digest(body: SimulateDigestRequest | None = None):
+    hh = (body.household_id if body else HOUSEHOLD_ID) or HOUSEHOLD_ID
+    digest_arn = get_digest_function_arn()
+    role_arn = get_scheduler_role_arn()
+    if not digest_arn or not role_arn:
+        raise HTTPException(
+            status_code=503,
+            detail="DIGEST_FUNCTION_ARN or SCHEDULER_ROLE_ARN is not configured",
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    fires_at = now_utc + timedelta(seconds=60)
+    epoch = int(now_utc.timestamp())
+    schedule_name = f"aadesh-digest-{epoch}"
+    schedule_expr = f"at({fires_at:%Y-%m-%dT%H:%M:%S})"
+
+    scheduler = boto3.client("scheduler", region_name=get_aws_region())
+    scheduler.create_schedule(
+        Name=schedule_name,
+        ScheduleExpression=schedule_expr,
+        ScheduleExpressionTimezone="UTC",
+        FlexibleTimeWindow={"Mode": "OFF"},
+        ActionAfterCompletion="DELETE",
+        Target={
+            "Arn": digest_arn,
+            "RoleArn": role_arn,
+            "Input": json.dumps({"household_id": hh}),
+        },
+    )
+    return {
+        "schedule_name": schedule_name,
+        "fires_at_utc": fires_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "household_id": hh,
+    }
 
 
 handler = Mangum(app, lifespan="off")

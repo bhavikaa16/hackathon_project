@@ -727,6 +727,159 @@ def gate_3() -> bool:
     return all_ok
 
 
+def gate_4() -> bool:
+    import time as _time
+    import uuid as _uuid
+
+    import boto3
+    import requests
+
+    results: list[bool] = []
+    backend_dir = REPO_ROOT / "backend"
+    region = "ap-south-1"
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from race_replay import pin_reachable_ip  # type: ignore
+
+    # 1. Offline pytest regression check
+    try:
+        proc = _run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "not aws"],
+            timeout=180,
+            cwd=backend_dir,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("pytest_offline", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("pytest_offline", False, str(exc)))
+
+    # Fetch live stack outputs
+    try:
+        cfn = boto3.client("cloudformation", region_name=region)
+        resp = cfn.describe_stacks(StackName="aadesh")
+        outs = {o["OutputKey"]: o["OutputValue"] for o in resp["Stacks"][0].get("Outputs", [])}
+        api_url = outs.get("ApiUrl", "").rstrip("/")
+        digest_fn = outs.get("DigestFunctionName", "")
+        if not (api_url and digest_fn):
+            results.append(_report("stack_outputs", False, f"incomplete outputs: {outs}"))
+            print("\nGATE 4: FAIL")
+            return False
+    except Exception as exc:
+        results.append(_report("stack_outputs", False, str(exc)))
+        print("\nGATE 4: FAIL")
+        return False
+
+    pin_reachable_ip(api_url)
+
+    def _req_retry(method: str, url: str, **kwargs):
+        last_exc: Exception | None = None
+        for attempt in range(4):
+            try:
+                return requests.request(method, url, timeout=(10, 30), **kwargs)
+            except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout) as exc:
+                last_exc = exc
+                pin_reachable_ip(api_url, force_reprobe=True)
+                _time.sleep(0.5)
+        assert last_exc is not None
+        raise last_exc
+
+    # 2. Seed a temporary household with f1 so the digest has real stored verdicts
+    try:
+        if str(backend_dir) not in sys.path:
+            sys.path.insert(0, str(backend_dir))
+        tests_dir = backend_dir / "tests"
+        if str(tests_dir) not in sys.path:
+            sys.path.insert(0, str(tests_dir))
+        from helpers import load_expected  # type: ignore
+
+        hh = f"gate4-digest-{_uuid.uuid4().hex[:8]}"
+        f1 = load_expected("f1_dm_circular").model_dump(mode="json")
+        sr = _req_retry("POST", f"{api_url}/households/{hh}/claims?suppress_alerts=true", json=f1)
+        if sr.status_code != 201:
+            results.append(_report("schedule_digest", False, f"seed claim failed: {sr.status_code} {sr.text[:160]}"))
+            print(f"\nGATE 4: FAIL ({sum(results)}/{len(results) + 1})")
+            return False
+
+        t0 = _time.perf_counter()
+        start_ms = int(_time.time() * 1000) - 5000
+        dr = _req_retry("POST", f"{api_url}/demo/simulate-digest", json={"household_id": hh})
+        if dr.status_code != 200:
+            results.append(_report("schedule_digest", False, f"simulate-digest returned {dr.status_code}: {dr.text[:200]}"))
+            print(f"\nGATE 4: FAIL ({sum(results)}/{len(results) + 1})")
+            return False
+
+        djson = dr.json()
+        sched_name = djson.get("schedule_name")
+        fires_at = djson.get("fires_at_utc")
+        ok_sched = bool(sched_name and fires_at)
+        results.append(
+            _report(
+                "schedule_digest",
+                ok_sched,
+                f"schedule_name={sched_name} fires_at_utc={fires_at} hh={hh}",
+            )
+        )
+
+        # 3. Poll CloudWatch Logs for DigestFunction up to 150s for DIGEST_SENT
+        from botocore.config import Config as _BotoConfig
+        from botocore.exceptions import BotoCoreError as _BotoCoreError
+
+        pin_reachable_ip("https://logs.ap-south-1.amazonaws.com", force_reprobe=True)
+        logs = boto3.client(
+            "logs",
+            region_name=region,
+            config=_BotoConfig(connect_timeout=10, read_timeout=20, retries={"max_attempts": 2}),
+        )
+        log_group = f"/aws/lambda/{digest_fn}"
+        digest_sent = False
+        sns_msg_id = ""
+        deadline = _time.time() + 150
+        while _time.time() < deadline and not digest_sent:
+            try:
+                lresp = logs.filter_log_events(
+                    logGroupName=log_group,
+                    startTime=start_ms,
+                    filterPattern=f'"{hh}"',
+                )
+                for ev in lresp.get("events", []):
+                    for line in ev.get("message", "").splitlines():
+                        line = line.strip()
+                        if line.startswith("{") and line.endswith("}"):
+                            try:
+                                obj = json.loads(line)
+                            except Exception:
+                                continue
+                            if obj.get("event") == "DIGEST_SENT" and obj.get("household_id") == hh:
+                                digest_sent = True
+                                sns_msg_id = str(obj.get("sns_message_id") or "")
+            except logs.exceptions.ResourceNotFoundException:
+                pass
+            except _BotoCoreError:
+                pin_reachable_ip("https://logs.ap-south-1.amazonaws.com", force_reprobe=True)
+            if not digest_sent:
+                _time.sleep(5)
+
+        elapsed = _time.perf_counter() - t0
+        results.append(
+            _report(
+                "digest_sent_cloudwatch",
+                digest_sent,
+                f"elapsed={elapsed:.1f}s hh={hh} sns_message_id={sns_msg_id}",
+            )
+        )
+    except Exception as exc:
+        results.append(_report("digest_sent_cloudwatch", False, str(exc)))
+
+    all_ok = all(results)
+    print(f"\nGATE 4: {'ALL PASS' if all_ok else 'FAIL'} ({sum(results)}/{len(results)})")
+    return all_ok
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print("Usage: python scripts/gate.py <phase> [--offline]")
@@ -741,6 +894,8 @@ def main() -> int:
         return 0 if gate_2() else 1
     if phase == "3":
         return 0 if gate_3() else 1
+    if phase == "4":
+        return 0 if gate_4() else 1
     print(f"Gate {phase} is not implemented yet.")
     return 2
 

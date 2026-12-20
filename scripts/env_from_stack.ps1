@@ -32,6 +32,7 @@ if ($map["AlertTopicArn"]) { $env:ALERT_TOPIC_ARN = $map["AlertTopicArn"] }
 if ($map["StreamFlipFunctionName"]) { $env:STREAM_FLIP_FUNCTION_NAME = $map["StreamFlipFunctionName"] }
 if ($map["ExtractFunctionName"]) { $env:EXTRACT_FUNCTION_NAME = $map["ExtractFunctionName"] }
 if ($map["DigestFunctionArn"]) { $env:DIGEST_FUNCTION_ARN = $map["DigestFunctionArn"] }
+if ($map["DigestFunctionName"]) { $env:DIGEST_FUNCTION_NAME = $map["DigestFunctionName"] }
 if ($map["SchedulerRoleArn"]) { $env:SCHEDULER_ROLE_ARN = $map["SchedulerRoleArn"] }
 
 Write-Host "Exported stack outputs from '$StackName' ($Region):"
@@ -40,3 +41,7 @@ Write-Host "  TABLE_NAME=$env:TABLE_NAME"
 Write-Host "  ORDERS_BUCKET=$env:ORDERS_BUCKET"
 Write-Host "  ALERT_TOPIC_ARN=$env:ALERT_TOPIC_ARN"
 Write-Host "  STREAM_FLIP_FUNCTION_NAME=$env:STREAM_FLIP_FUNCTION_NAME"
+Write-Host "  EXTRACT_FUNCTION_NAME=$env:EXTRACT_FUNCTION_NAME"
+Write-Host "  DIGEST_FUNCTION_ARN=$env:DIGEST_FUNCTION_ARN"
+Write-Host "  DIGEST_FUNCTION_NAME=$env:DIGEST_FUNCTION_NAME"
+Write-Host "  SCHEDULER_ROLE_ARN=$env:SCHEDULER_ROLE_ARN"

@@ -118,6 +118,39 @@ Resources:
                 - bedrock:InvokeModelWithResponseStream
               Resource: "*"
 
+  DigestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/lambda_pkg/
+      Handler: aadesh.handlers.digest.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref AadeshTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+
+  SchedulerExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: InvokeDigestFunction
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt DigestFunction.Arn
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -126,6 +159,8 @@ Resources:
       Environment:
         Variables:
           EXTRACT_FUNCTION_NAME: !Ref ExtractFunction
+          DIGEST_FUNCTION_ARN: !GetAtt DigestFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AadeshTable
@@ -137,12 +172,16 @@ Resources:
               Action:
                 - lambda:InvokeFunction
               Resource: !GetAtt ExtractFunction.Arn
-            - Sid: FutureScheduler
+            - Sid: CreateDigestSchedule
               Effect: Allow
               Action:
                 - scheduler:CreateSchedule
+              Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/aadesh-digest-*"
+            - Sid: PassSchedulerRole
+              Effect: Allow
+              Action:
                 - iam:PassRole
-              Resource: "*"
+              Resource: !GetAtt SchedulerExecutionRole.Arn
       Events:
         ApiProxy:
           Type: HttpApi
@@ -198,3 +237,12 @@ Outputs:
   ExtractFunctionName:
     Description: Async Lambda function name running Strands extraction
     Value: !Ref ExtractFunction
+  DigestFunctionArn:
+    Description: ARN of the scheduled morning digest Lambda function
+    Value: !GetAtt DigestFunction.Arn
+  DigestFunctionName:
+    Description: Name of the scheduled morning digest Lambda function
+    Value: !Ref DigestFunction
+  SchedulerRoleArn:
+    Description: IAM Role ARN assumed by EventBridge Scheduler to invoke DigestFunction
+    Value: !GetAtt SchedulerExecutionRole.Arn
