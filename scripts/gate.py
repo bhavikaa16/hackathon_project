@@ -496,6 +496,237 @@ def gate_2() -> bool:
     return all_ok
 
 
+def gate_3() -> bool:
+    import os as _os
+    import time as _time
+    import uuid as _uuid
+
+    import boto3
+    import requests
+
+    results: list[bool] = []
+    backend_dir = REPO_ROOT / "backend"
+    region = "ap-south-1"
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from race_replay import pin_reachable_ip  # type: ignore
+
+    # 1. Offline pytest suite (including test_postprocess.py and test_purity.py)
+    try:
+        proc = _run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "not aws"],
+            timeout=180,
+            cwd=backend_dir,
+        )
+        out = (proc.stdout + proc.stderr).strip()
+        last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+        results.append(_report("pytest_offline", proc.returncode == 0, last_line))
+        if proc.returncode != 0:
+            print(out)
+    except Exception as exc:
+        results.append(_report("pytest_offline", False, str(exc)))
+
+    # Fetch live stack outputs
+    try:
+        cfn = boto3.client("cloudformation", region_name=region)
+        resp = cfn.describe_stacks(StackName="aadesh")
+        outs = {o["OutputKey"]: o["OutputValue"] for o in resp["Stacks"][0].get("Outputs", [])}
+        api_url = outs.get("ApiUrl", "").rstrip("/")
+        table_name = outs.get("TableName", "")
+        extract_fn = outs.get("ExtractFunctionName", "")
+        if not (api_url and table_name and extract_fn):
+            results.append(_report("stack_outputs", False, f"incomplete outputs: {outs}"))
+            print("\nGATE 3: FAIL")
+            return False
+    except Exception as exc:
+        results.append(_report("stack_outputs", False, str(exc)))
+        print("\nGATE 3: FAIL")
+        return False
+
+    pin_reachable_ip(api_url)
+
+    def _req_retry(method: str, url: str, **kwargs):
+        last_exc: Exception | None = None
+        for attempt in range(4):
+            try:
+                return requests.request(method, url, timeout=(10, 30), **kwargs)
+            except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout) as exc:
+                last_exc = exc
+                pin_reachable_ip(api_url, force_reprobe=True)
+                _time.sleep(0.5)
+        assert last_exc is not None
+        raise last_exc
+
+    # 2. GET /health returns 200 and ApiFunction package does NOT bundle strands
+    try:
+        r = _req_retry("GET", f"{api_url}/health")
+        api_pkg = REPO_ROOT / ".build" / "lambda_pkg"
+        has_strands = (api_pkg / "strands").exists()
+        ok = r.status_code == 200 and r.json() == {"ok": True} and not has_strands
+        results.append(
+            _report(
+                "health_and_no_strands_in_api",
+                ok,
+                f"health={r.status_code} strands_in_lambda_pkg={has_strands}",
+            )
+        )
+    except Exception as exc:
+        results.append(_report("health_and_no_strands_in_api", False, str(exc)))
+
+    # 3. Seed cache + end-to-end fixture ingestion + confirm flow
+    try:
+        seed_proc = _run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "seed_cache.py"), "--all", "--table", table_name, "--region", region],
+            timeout=120,
+        )
+        if seed_proc.returncode != 0:
+            results.append(_report("fixture_pipeline_and_confirm", False, f"seed_cache failed: {seed_proc.stdout + seed_proc.stderr}"))
+        else:
+            hh = f"gate3-{_uuid.uuid4().hex[:8]}"
+            fixtures = ["f1_dm_circular", "f2_caqm_grap4", "f3_school_whatsapp", "f5_smudged_notice"]
+            job_results: dict[str, dict] = {}
+            failed_msg = ""
+
+            for fid in fixtures:
+                ir = _req_retry("POST", f"{api_url}/households/{hh}/fixtures/{fid}/ingest?suppress_alerts=true")
+                if ir.status_code != 202:
+                    failed_msg = f"ingest {fid} returned {ir.status_code}: {ir.text[:200]}"
+                    break
+                job_id = ir.json()["job_id"]
+
+                # Poll job status until terminal state
+                deadline = _time.time() + 90
+                terminal = None
+                while _time.time() < deadline:
+                    jr = _req_retry("GET", f"{api_url}/households/{hh}/jobs/{job_id}")
+                    if jr.status_code == 200:
+                        jdata = jr.json()
+                        if jdata.get("status") in ("DONE", "NEEDS_CONFIRMATION", "FAILED"):
+                            terminal = jdata
+                            break
+                    _time.sleep(2)
+                if terminal is None:
+                    failed_msg = f"job {fid} ({job_id[:12]}) timed out"
+                    break
+                if terminal.get("status") == "FAILED":
+                    failed_msg = f"job {fid} FAILED: {terminal.get('error')}"
+                    break
+                job_results[fid] = terminal
+
+            if failed_msg:
+                results.append(_report("fixture_pipeline_and_confirm", False, failed_msg))
+            else:
+                f5_claim_id = job_results["f5_smudged_notice"]["claim_id"]
+                vr1 = _req_retry("GET", f"{api_url}/households/{hh}/verdicts").json()
+                diya1 = vr1["diya"]
+                aarav1 = vr1["aarav"]
+                if diya1["state"] != "UNCONFIRMED" or f5_claim_id not in (diya1.get("pending_claim_ids") or []):
+                    results.append(
+                        _report(
+                            "fixture_pipeline_and_confirm",
+                            False,
+                            f"expected diya UNCONFIRMED with {f5_claim_id[:12]}, got state={diya1['state']} pending={diya1.get('pending_claim_ids')}",
+                        )
+                    )
+                else:
+                    cr = _req_retry(
+                        "POST",
+                        f"{api_url}/claims/{f5_claim_id}/confirm",
+                        json={"household_id": hh, "field": "effective_from", "value": "2026-12-22"},
+                    )
+                    if cr.status_code != 201:
+                        results.append(
+                            _report("fixture_pipeline_and_confirm", False, f"confirm returned {cr.status_code}: {cr.text[:200]}")
+                        )
+                    else:
+                        vr2 = _req_retry("GET", f"{api_url}/households/{hh}/verdicts").json()
+                        diya2 = vr2["diya"]
+                        aarav2 = vr2["aarav"]
+                        ok = (
+                            diya2["state"] == "OPEN_LATE"
+                            and diya2.get("start_time") == "10:00:00"
+                            and aarav2["state"] == "CLOSED"
+                            and aarav1["state"] == "CLOSED"
+                        )
+                        results.append(
+                            _report(
+                                "fixture_pipeline_and_confirm",
+                                ok,
+                                f"hh={hh} before=(diya:{diya1['state']}) after=(aarav:{aarav2['state']}, diya:{diya2['state']}@{diya2.get('start_time')})",
+                            )
+                        )
+    except Exception as exc:
+        results.append(_report("fixture_pipeline_and_confirm", False, str(exc)))
+
+    # 4. Live uncached extraction (if Bedrock unlocked or GEMINI_API_KEY set) else verify extract_pkg importability
+    preflight_path = REPO_ROOT / ".preflight.json"
+    preflight_primary = None
+    if preflight_path.is_file():
+        try:
+            preflight_primary = json.loads(preflight_path.read_text(encoding="utf-8")).get("primary")
+        except Exception:
+            preflight_primary = None
+    gemini_key = _os.environ.get("GEMINI_API_KEY", "").strip()
+
+    if preflight_primary or gemini_key:
+        try:
+            from seed_cache import compute_source_sha  # type: ignore
+
+            f1_sha = compute_source_sha("f1_dm_circular.png", "image")
+            ddb = boto3.resource("dynamodb", region_name=region).Table(table_name)
+            ddb.delete_item(Key={"PK": f"CACHE#{f1_sha}", "SK": "EXTRACT#v1"})
+
+            hh_live = f"gate3-live-{_uuid.uuid4().hex[:8]}"
+            ir = _req_retry("POST", f"{api_url}/households/{hh_live}/fixtures/f1_dm_circular/ingest?suppress_alerts=true")
+            assert ir.status_code == 202, f"live ingest returned {ir.status_code}"
+            job_id = ir.json()["job_id"]
+            deadline = _time.time() + 120
+            terminal = None
+            while _time.time() < deadline:
+                jr = _req_retry("GET", f"{api_url}/households/{hh_live}/jobs/{job_id}")
+                if jr.status_code == 200:
+                    jd = jr.json()
+                    if jd.get("status") in ("DONE", "NEEDS_CONFIRMATION", "FAILED"):
+                        terminal = jd
+                        break
+                _time.sleep(3)
+            assert terminal is not None and terminal.get("status") != "FAILED", f"live extraction failed: {terminal}"
+            steps = (terminal.get("trace") or {}).get("steps") or []
+            kinds = {s.get("kind") for s in steps}
+            ok = "model_call" in kinds and "validation" in kinds
+            results.append(
+                _report(
+                    "live_model_extraction",
+                    ok,
+                    f"status={terminal.get('status')} kinds={sorted(kinds)}",
+                )
+            )
+        except Exception as exc:
+            results.append(_report("live_model_extraction", False, str(exc)))
+    else:
+        print("[SKIP] live_model_extraction (waiting on Bedrock verification or GEMINI_API_KEY)")
+        extract_pkg = REPO_ROOT / ".build" / "extract_pkg"
+        has_strands = (extract_pkg / "strands").is_dir()
+        has_handler = (extract_pkg / "aadesh" / "handlers" / "extract.py").is_file()
+        pyd_count = len(list(extract_pkg.rglob("*.pyd"))) if extract_pkg.is_dir() else -1
+        # Confirm extract handler imports cleanly inside local venv (Strands lazy-imported only in agent.py)
+        imp = _run([sys.executable, "-c", "import aadesh.handlers.extract; import strands; print('OK')"], cwd=backend_dir)
+        ok = has_strands and has_handler and pyd_count == 0 and imp.returncode == 0
+        results.append(
+            _report(
+                "extract_pkg_and_imports",
+                ok,
+                f"strands_in_extract_pkg={has_strands} handler={has_handler} pyd={pyd_count} import={imp.stdout.strip()}",
+            )
+        )
+
+    all_ok = all(results)
+    print(f"\nGATE 3: {'ALL PASS' if all_ok else 'FAIL'} ({sum(results)}/{len(results)})")
+    return all_ok
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print("Usage: python scripts/gate.py <phase> [--offline]")
@@ -508,6 +739,8 @@ def main() -> int:
         return 0 if gate_1() else 1
     if phase == "2":
         return 0 if gate_2() else 1
+    if phase == "3":
+        return 0 if gate_3() else 1
     print(f"Gate {phase} is not implemented yet.")
     return 2
 

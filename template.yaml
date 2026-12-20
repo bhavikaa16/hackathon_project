@@ -1,12 +1,28 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Aadesh - Deterministic school order resolver with Cedar ratchet, DynamoDB OCC ledger, and Streams flip detector.
+Description: Aadesh - Deterministic school order resolver with Cedar ratchet, Strands extraction, DynamoDB OCC ledger, and Streams flip detector.
 
 Parameters:
   AlertEmail:
     Type: String
     Default: yashhuuu2004@gmail.com
     Description: Email address subscribed to the SNS verdict-flip alert topic.
+  ModelProfile:
+    Type: String
+    Default: cache_only
+    AllowedValues: [primary, fallback, gemini, cache_only]
+    Description: Extraction model profile for ExtractFunction.
+  BedrockModelPrimary:
+    Type: String
+    Default: apac.amazon.nova-pro-v1:0
+  BedrockModelFallback:
+    Type: String
+    Default: apac.amazon.nova-lite-v1:0
+  GeminiApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional Gemini API key when ModelProfile=gemini.
 
 Globals:
   Function:
@@ -76,21 +92,54 @@ Resources:
         AllowHeaders:
           - "*"
 
+  ExtractFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/extract_pkg/
+      Handler: aadesh.handlers.extract.handler
+      MemorySize: 1024
+      Timeout: 90
+      Environment:
+        Variables:
+          AADESH_MODEL_PROFILE: !Ref ModelProfile
+          BEDROCK_MODEL_PRIMARY: !Ref BedrockModelPrimary
+          BEDROCK_MODEL_FALLBACK: !Ref BedrockModelFallback
+          GEMINI_API_KEY: !Ref GeminiApiKey
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AadeshTable
+        - S3ReadPolicy:
+            BucketName: !Ref OrdersBucket
+        - Statement:
+            - Sid: BedrockConverseAccess
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource: "*"
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: .build/lambda_pkg/
       Handler: aadesh.api.handler
+      Environment:
+        Variables:
+          EXTRACT_FUNCTION_NAME: !Ref ExtractFunction
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AadeshTable
         - S3CrudPolicy:
             BucketName: !Ref OrdersBucket
         - Statement:
-            - Sid: FutureExtractInvokeAndScheduler
+            - Sid: InvokeExtractFunction
               Effect: Allow
               Action:
                 - lambda:InvokeFunction
+              Resource: !GetAtt ExtractFunction.Arn
+            - Sid: FutureScheduler
+              Effect: Allow
+              Action:
                 - scheduler:CreateSchedule
                 - iam:PassRole
               Resource: "*"
@@ -146,3 +195,6 @@ Outputs:
   StreamFlipFunctionName:
     Description: Lambda function name processing DynamoDB verdict streams
     Value: !Ref StreamFlipFunction
+  ExtractFunctionName:
+    Description: Async Lambda function name running Strands extraction
+    Value: !Ref ExtractFunction

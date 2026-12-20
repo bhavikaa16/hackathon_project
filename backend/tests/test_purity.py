@@ -50,6 +50,21 @@ def test_pure_modules_have_no_forbidden_imports_or_calls():
     assert violations == [], "Purity violations:\n" + "\n".join(violations)
 
 
+def test_api_never_imports_strands():
+    path = AADESH_DIR / "api.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    offenders: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] == "strands":
+                    offenders.append(f"api.py:{node.lineno}")
+        elif isinstance(node, ast.ImportFrom):
+            if (node.module or "").split(".")[0] == "strands":
+                offenders.append(f"api.py:{node.lineno}")
+    assert offenders == [], f"api.py must not import strands: {offenders}"
+
+
 def test_only_cedar_adapter_imports_cedarpy():
     offenders: list[str] = []
     for path in AADESH_DIR.rglob("*.py"):

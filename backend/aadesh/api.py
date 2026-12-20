@@ -1,17 +1,26 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from datetime import date, datetime, timedelta
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
+import boto3
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mangum import Mangum
 from pydantic import BaseModel
 
-from aadesh.config import get_target_date, is_local_dev
+from aadesh.config import (
+    get_aws_region,
+    get_extract_function_name,
+    get_orders_bucket,
+    get_target_date,
+    is_local_dev,
+)
 from aadesh.households import (
     HOUSEHOLD_ID,
     MEMBERS,
@@ -22,6 +31,7 @@ from aadesh.ledger import (
     ReplayRejected,
     append_claim,
     get_claim,
+    get_table,
     list_claims,
     list_verdict_items,
     verdict_from_item,
@@ -32,10 +42,24 @@ from aadesh.models import (
     ConfirmField,
     DEFINITE_STATES,
     Directive,
+    ExtractionTrace,
+    IST,
     TimelineSnapshot,
 )
 from aadesh.recompute import definite_key, recompute_household
 from aadesh.resolver import resolve
+
+_FIXTURES_DATA_DIR = Path(__file__).resolve().parent / "fixtures_data"
+
+_FIXTURE_MAP: dict[str, tuple[str, Literal["image", "text"], str]] = {
+    "f1_dm_circular": ("f1_dm_circular.png", "image", "official_site"),
+    "f2_caqm_grap4": ("f2_caqm_grap4.txt", "text", "official_site"),
+    "f3_school_whatsapp": ("f3_school_whatsapp.txt", "text", "school_group"),
+    "f4_stale_forward": ("f4_stale_forward.png", "image", "forward"),
+    "f4b_rwa_forward": ("f4b_rwa_forward.txt", "text", "forward"),
+    "f5_smudged_notice": ("f5_smudged_notice.png", "image", "school_group"),
+    "f6_dm_extension": ("f6_dm_extension.png", "image", "official_site"),
+}
 
 app = FastAPI(title="Aadesh API", version="0.1.0")
 
@@ -53,6 +77,83 @@ class ConfirmRequest(BaseModel):
     household_id: str = HOUSEHOLD_ID
     field: ConfirmField
     value: Any
+
+
+class SourceIngestRequest(BaseModel):
+    source_type: Literal["image", "text"]
+    filename: str = "upload"
+    content_b64: str | None = None
+    text: str | None = None
+    source_channel: Literal["official_site", "school_group", "forward", "unknown"] = "forward"
+    suppress_alerts: bool = False
+
+
+def _enqueue_extraction(
+    hh: str,
+    raw_bytes: bytes,
+    source_type: Literal["image", "text"],
+    ext: str,
+    source_channel: str,
+    suppress_alerts: bool,
+) -> str:
+    if source_type == "text":
+        normalized = raw_bytes.decode("utf-8").replace("\r\n", "\n").strip()
+        upload_bytes = normalized.encode("utf-8")
+        source_sha = hashlib.sha256(upload_bytes).hexdigest()
+    else:
+        upload_bytes = raw_bytes
+        source_sha = hashlib.sha256(upload_bytes).hexdigest()
+
+    bucket = get_orders_bucket()
+    extract_fn = get_extract_function_name()
+    if not bucket or not extract_fn:
+        raise HTTPException(
+            status_code=503,
+            detail="ORDERS_BUCKET or EXTRACT_FUNCTION_NAME is not configured",
+        )
+
+    s3_key = f"orders/{source_sha}.{ext.lstrip('.')}"
+    region = get_aws_region()
+    s3 = boto3.client("s3", region_name=region)
+    content_type = "image/png" if source_type == "image" else "text/plain; charset=utf-8"
+    s3.put_object(Bucket=bucket, Key=s3_key, Body=upload_bytes, ContentType=content_type)
+
+    table = get_table()
+    initial_trace = ExtractionTrace(
+        source_sha256=source_sha,
+        model_profile="queued",
+        cache_hit=False,
+    )
+    table.put_item(
+        Item={
+            "PK": f"JOB#{hh}#{source_sha}",
+            "SK": "STATUS",
+            "household_id": hh,
+            "job_id": source_sha,
+            "status": "QUEUED",
+            "trace_json": initial_trace.model_dump_json(),
+            "claim_id": "",
+            "error": "",
+            "updated_at": datetime.now(IST).isoformat(),
+        }
+    )
+
+    lam = boto3.client("lambda", region_name=region)
+    payload = {
+        "household_id": hh,
+        "job_id": source_sha,
+        "source_sha256": source_sha,
+        "source_type": source_type,
+        "s3_key": s3_key,
+        "source_channel": source_channel,
+        "suppress_alerts": suppress_alerts,
+    }
+    lam.invoke(
+        FunctionName=extract_fn,
+        InvocationType="Event",
+        Payload=json.dumps(payload).encode("utf-8"),
+    )
+    return source_sha
 
 
 @app.get("/health")
@@ -246,20 +347,78 @@ def confirm_claim(claim_id: str, body: ConfirmRequest):
     )
 
 
-# Stubs for Phases 3 and 4
 @app.post("/households/{hh}/sources")
-def ingest_source_stub(hh: str):
-    raise HTTPException(status_code=501, detail="Source extraction is implemented in Phase 3")
+def ingest_source(hh: str, body: SourceIngestRequest):
+    if body.source_type == "image":
+        if not body.content_b64:
+            raise HTTPException(status_code=400, detail="content_b64 is required for image sources")
+        try:
+            raw_bytes = base64.b64decode(body.content_b64)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid base64 payload: {exc}") from exc
+        ext = Path(body.filename).suffix.lstrip(".") or "png"
+    else:
+        if body.text is None or not body.text.strip():
+            raise HTTPException(status_code=400, detail="text is required for text sources")
+        raw_bytes = body.text.encode("utf-8")
+        ext = "txt"
+
+    job_id = _enqueue_extraction(
+        hh,
+        raw_bytes,
+        body.source_type,
+        ext,
+        body.source_channel,
+        body.suppress_alerts,
+    )
+    return JSONResponse(status_code=202, content={"job_id": job_id})
 
 
 @app.post("/households/{hh}/fixtures/{fixture_id}/ingest")
-def ingest_fixture_stub(hh: str, fixture_id: str):
-    raise HTTPException(status_code=501, detail="Fixture ingestion is implemented in Phase 3")
+def ingest_fixture(
+    hh: str,
+    fixture_id: str,
+    suppress_alerts: bool = Query(False),
+):
+    if fixture_id not in _FIXTURE_MAP:
+        raise HTTPException(status_code=404, detail=f"Unknown fixture_id: {fixture_id}")
+    filename, source_type, source_channel = _FIXTURE_MAP[fixture_id]
+    path = _FIXTURES_DATA_DIR / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"Fixture file missing: {filename}")
+    raw_bytes = path.read_bytes()
+    ext = path.suffix.lstrip(".") or ("png" if source_type == "image" else "txt")
+
+    job_id = _enqueue_extraction(
+        hh,
+        raw_bytes,
+        source_type,
+        ext,
+        source_channel,
+        suppress_alerts,
+    )
+    return JSONResponse(status_code=202, content={"job_id": job_id, "fixture_id": fixture_id})
 
 
 @app.get("/households/{hh}/jobs/{job_id}")
-def get_job_stub(hh: str, job_id: str):
-    raise HTTPException(status_code=501, detail="Extraction job status is implemented in Phase 3")
+def get_job(hh: str, job_id: str):
+    table = get_table()
+    item = table.get_item(
+        Key={"PK": f"JOB#{hh}#{job_id}", "SK": "STATUS"},
+        ConsistentRead=True,
+    ).get("Item")
+    if not item:
+        raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+    raw_trace = item.get("trace_json")
+    trace_obj = json.loads(raw_trace) if raw_trace else None
+    return {
+        "job_id": item.get("job_id", job_id),
+        "status": item.get("status", "UNKNOWN"),
+        "trace": trace_obj,
+        "claim_id": item.get("claim_id") or None,
+        "error": item.get("error") or None,
+        "updated_at": item.get("updated_at"),
+    }
 
 
 @app.post("/demo/simulate-digest")
