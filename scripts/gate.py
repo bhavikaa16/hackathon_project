@@ -880,6 +880,119 @@ def gate_4() -> bool:
     return all_ok
 
 
+def gate_5() -> bool:
+    import time as _time
+
+    import boto3
+    import requests
+
+    results: list[bool] = []
+    frontend_dir = REPO_ROOT / "frontend"
+    region = "ap-south-1"
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from race_replay import pin_reachable_ip  # type: ignore
+
+    # 1. npm run build exits 0 inside frontend/
+    try:
+        npm_bin = shutil.which("npm")
+        if not npm_bin:
+            results.append(_report("frontend_build", False, "npm not found on PATH"))
+        else:
+            proc = _run([npm_bin, "run", "build"], timeout=120, cwd=frontend_dir)
+            out = (proc.stdout + proc.stderr).strip()
+            last_line = out.splitlines()[-1] if out else f"exit {proc.returncode}"
+            results.append(_report("frontend_build", proc.returncode == 0, last_line))
+            if proc.returncode != 0:
+                print(out)
+    except Exception as exc:
+        results.append(_report("frontend_build", False, str(exc)))
+
+    # 2. frontend/dist/index.html exists
+    dist_index = frontend_dir / "dist" / "index.html"
+    results.append(
+        _report(
+            "dist_index_exists",
+            dist_index.is_file() and dist_index.stat().st_size > 0,
+            f"{dist_index} ({dist_index.stat().st_size if dist_index.is_file() else 0} bytes)",
+        )
+    )
+
+    # 3. Live GET /households/demo/timeline returns 17 valid snapshots (21:30..21:46 IST)
+    try:
+        import os as _os
+
+        api_url = _os.environ.get("API_URL", "").strip().rstrip("/")
+        if not api_url:
+            env_local = frontend_dir / ".env.local"
+            if env_local.is_file():
+                for line in env_local.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("VITE_API_URL="):
+                        api_url = line.split("=", 1)[1].strip().rstrip("/")
+                        break
+        if not api_url:
+            from botocore.config import Config as _BotoConfig
+
+            pin_reachable_ip(f"https://cloudformation.{region}.amazonaws.com", force_reprobe=True)
+            cfn = boto3.client(
+                "cloudformation",
+                region_name=region,
+                config=_BotoConfig(connect_timeout=10, read_timeout=20, retries={"max_attempts": 2}),
+            )
+            resp = cfn.describe_stacks(StackName="aadesh")
+            outs = {o["OutputKey"]: o["OutputValue"] for o in resp["Stacks"][0].get("Outputs", [])}
+            api_url = outs.get("ApiUrl", "").rstrip("/")
+        pin_reachable_ip(api_url)
+        url = (
+            f"{api_url}/households/demo/timeline"
+            "?from=2026-12-20T21:30:00%2B05:30&to=2026-12-20T21:46:00%2B05:30&step_minutes=1"
+        )
+        tr = None
+        for attempt in range(4):
+            try:
+                tr = requests.get(url, timeout=(10, 30))
+                break
+            except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout):
+                if attempt == 3:
+                    raise
+                pin_reachable_ip(api_url, force_reprobe=True)
+                _time.sleep(0.5)
+        assert tr is not None
+        if tr.status_code != 200:
+            results.append(_report("live_timeline_17", False, f"HTTP {tr.status_code}: {tr.text[:160]}"))
+        else:
+            snaps = tr.json()
+            valid = (
+                isinstance(snaps, list)
+                and len(snaps) == 17
+                and all(
+                    isinstance(s, dict)
+                    and "as_of" in s
+                    and "verdicts" in s
+                    and "aarav" in s["verdicts"]
+                    and "diya" in s["verdicts"]
+                    for s in snaps
+                )
+            )
+            results.append(
+                _report(
+                    "live_timeline_17",
+                    valid,
+                    f"snapshots={len(snaps) if isinstance(snaps, list) else 'invalid'} "
+                    f"first={snaps[0]['as_of'] if isinstance(snaps, list) and snaps else None} "
+                    f"last={snaps[-1]['as_of'] if isinstance(snaps, list) and snaps else None}",
+                )
+            )
+    except Exception as exc:
+        results.append(_report("live_timeline_17", False, str(exc)))
+
+    all_ok = all(results)
+    print(f"\nGATE 5: {'ALL PASS' if all_ok else 'FAIL'} ({sum(results)}/{len(results)})")
+    return all_ok
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print("Usage: python scripts/gate.py <phase> [--offline]")
@@ -896,6 +1009,8 @@ def main() -> int:
         return 0 if gate_3() else 1
     if phase == "4":
         return 0 if gate_4() else 1
+    if phase == "5":
+        return 0 if gate_5() else 1
     print(f"Gate {phase} is not implemented yet.")
     return 2
 
