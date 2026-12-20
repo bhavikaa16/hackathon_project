@@ -137,23 +137,29 @@ def main() -> int:
             pass
         barrier.wait(timeout=60)
         throttled_retries = 0
+        max_retries = 6
         resp = None
-        for attempt in range(6):
+        for attempt in range(max_retries + 1):
             try:
-                resp = session.post(url, json=claim_payload, timeout=(10, 60))
-            except (requests.exceptions.SSLError, requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout):
-                if attempt < 5:
+                resp = session.post(url, json=claim_payload, timeout=(20, 60), verify=True)
+            except (
+                requests.exceptions.SSLError,
+                requests.exceptions.ConnectTimeout,
+                requests.exceptions.ReadTimeout,
+                requests.exceptions.ConnectionError,
+            ):
+                if attempt < max_retries:
                     throttled_retries += 1
                     import time as _t
-                    _t.sleep(random.uniform(0.1, 0.3))
+                    _t.sleep(min(1.5, 0.15 * (2 ** attempt)) + random.uniform(0.05, 0.25))
                     continue
                 raise
             # Brand-new AWS accounts default to Lambda ConcurrentExecutions=10,
             # so API Gateway may return 503 before invoking Lambda at 20x concurrency.
-            if resp.status_code == 503 and attempt < 5:
+            if resp.status_code == 503 and attempt < max_retries:
                 throttled_retries += 1
                 import time as _t
-                _t.sleep(random.uniform(0.08, 0.25))
+                _t.sleep(min(1.0, 0.08 * (2 ** attempt)) + random.uniform(0.05, 0.2))
                 continue
             break
         assert resp is not None
